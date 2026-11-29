@@ -18,7 +18,7 @@ for public release.
 | App | Version | Support | Description |
 |---|---:|---|---|
 | [**FSC Patch**](apps/noahg_fscpatcher/README.md) | `1.0.0` | iDrive 7 | Inspect, patch, or restore a supported FSC verifier. |
-| [**OBD Bridge**](apps/noahg_obdbridge/README.md) | `1.1.3` | iDrive 7 | ENET diagnostics over the car hotspot, with BM3 support and experimental BimmerLink connectivity. |
+| [**OBD Bridge**](apps/noahg_obdbridge/README.md) | `1.2.0` | iDrive 7 | ENET diagnostics over the car hotspot, with BM3 support and experimental BimmerLink connectivity. |
 
 Each app documents its own requirements, companion services, build commands,
 and validation status. Component dependencies and minimum versions are
@@ -28,7 +28,8 @@ declared in [mgu-repo.json](mgu-repo.json).
 
 1. Install and configure
    [MGU Store](https://github.com/robertnisipeanu/mgu-store) on the head unit.
-2. Add the GitHub source `Noahbg/mgu-apps`.
+2. Add the GitHub source `NamelsMissing/mgu-apps-bimmerlink`. (The upstream
+   source `Noahbg/mgu-apps` still serves OBD Bridge `1.0.0`.)
 3. Select an app and review its documentation and compatibility notes.
 4. Install it through the Store and restart the head unit if prompted.
 
@@ -38,7 +39,7 @@ unit.
 
 ## Development
 
-Use Node.js 24 or later. Run the repository tests and source validation with:
+Use Node.js 22 or later. Run the repository tests and source validation with:
 
 ```sh
 npm test

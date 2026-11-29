@@ -18,6 +18,7 @@ test('OBD status and route check use native ID7 menu items',async()=>{
     const main=fs.readFileSync(path.join(__dirname,'../apps/noahg_obdbridge/main.js'),'utf8');
     vm.runInNewContext(main,{require(name){
         if(name==='./kit/mgu')return{run(value){app=value;}};
+        if(name==='./tasu-relay')return{start(){return{stop(){}};}};
         if(name==='./client')return{request:async(method,path)=>{calls.push([method,path]);return state;}};
         return require(name);
     },setTimeout(){return 1;},clearTimeout(){}});

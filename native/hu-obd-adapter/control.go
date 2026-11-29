@@ -190,6 +190,10 @@ func (s *service) startControl(ctx context.Context) error {
 		ln.Close()
 		return e
 	}
+	if e = s.startTASURelay(ctx); e != nil {
+		ln.Close()
+		return e
+	}
 	server := &http.Server{Handler: s.controlHandler(), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 5 * time.Second, WriteTimeout: 100 * time.Second, IdleTimeout: 5 * time.Second, MaxHeaderBytes: 4096}
 	go func() { <-ctx.Done(); server.Close() }()
 	go server.Serve(ln)

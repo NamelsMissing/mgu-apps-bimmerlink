@@ -74,6 +74,8 @@ type status struct {
 	DiscoveryRequests      uint64          `json:"discoveryRequests"`
 	DiscoveryReplies       uint64          `json:"discoveryReplies"`
 	TASU                   string          `json:"tasu"`
+	TASURoute              string          `json:"tasuRoute,omitempty"`
+	AppRelay               bool            `json:"appRelay"`
 	TASUError              string          `json:"tasuError,omitempty"`
 	TASUVINError           string          `json:"tasuVinError,omitempty"`
 	TASUVINTarget          string          `json:"tasuVinTarget,omitempty"`
@@ -100,6 +102,8 @@ type service struct {
 	firewall          *firewall
 	tasuMu            sync.Mutex
 	tasu              vehicle
+	appRelay          *tasuRelay
+	discoveryProbing  bool
 	newTASU           func(context.Context) (vehicle, error)
 	hotspotMAC        func() (net.HardwareAddr, error)
 	tasuContext       context.Context
@@ -114,7 +118,7 @@ type event struct {
 func newService(c config) *service {
 	s := &service{config: c, probeGate: make(chan struct{}, 1), status: status{
 		Version: version, Enabled: true, State: "waiting_hotspot", Backend: "unverified",
-		Capabilities: []string{"bm3_protocol", "diagnostic_reads", "connection_sessions", "dme_metadata_reads", "bounded_dynamic_memory_probe", "hsfz_keepalive"},
+		Capabilities: []string{"bm3_protocol", "diagnostic_reads", "connection_sessions", "dme_metadata_reads", "bounded_dynamic_memory_probe", "hsfz_keepalive", "tasu_app_relay", "tcp_vehicle_identification"},
 		Validation:   "ENET transport tested in simulation; BimmerLink compatibility unverified on a vehicle",
 	}}
 	s.firewall = newFirewall(runNFT)
@@ -177,6 +181,30 @@ func (s *service) snapshot() status {
 
 const failedRouteCooldown = 30 * time.Second
 
+// A real ENET gateway is re-discovered after 30 seconds. A TASU identity is
+// the VIN this head unit already validated; it stays valid until the hotspot
+// binding, the app relay or the TASU transport goes away.
+const gatewayCacheTTL = 30 * time.Second
+
+func (s *service) cachedLocked() bool {
+	if s.current.Address == "" {
+		return false
+	}
+	if s.current.Backend == "tasu" {
+		return true
+	}
+	return time.Since(s.gatewayAt) < gatewayCacheTTL
+}
+
+func (s *service) cachedGateway() (gateway, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.client != nil || !s.cachedLocked() {
+		return gateway{}, false
+	}
+	return s.current, true
+}
+
 var errDiagnosticClientActive = errors.New("diagnostic client owns the vehicle response stream")
 
 // This protects readers inside the bridge, not TASU access by other HU apps.
@@ -217,7 +245,7 @@ func (s *service) probeLocked(ctx context.Context, fresh bool) (gateway, error) 
 		return gateway{}, e
 	}
 	s.mu.Lock()
-	if !fresh && s.current.Address != "" && time.Since(s.gatewayAt) < 30*time.Second {
+	if !fresh && s.cachedLocked() {
 		g := s.current
 		s.mu.Unlock()
 		return g, nil
@@ -450,7 +478,7 @@ func (s *service) serveDiscovery(ctx context.Context, pc net.PacketConn, network
 		if !peerInNetwork(addr, network) {
 			continue
 		}
-		if !bytes.Equal(buf[:n], discoveryProbe) {
+		if !isDiscoveryRequest(buf[:n]) {
 			s.mu.Lock()
 			s.status.DiscoveryInvalid++
 			s.mu.Unlock()
@@ -464,10 +492,8 @@ func (s *service) serveDiscovery(ctx context.Context, pc net.PacketConn, network
 		if busy || !enabled {
 			continue
 		}
-		// Only a client-triggered request reaches the vehicle. No discovery polling.
-		g, e := s.probe(ctx, false)
-		if e == nil {
-			if _, e = pc.WriteTo(g.Identification, addr); e == nil {
+		reply := func(g gateway, to net.Addr) {
+			if _, e := pc.WriteTo(g.Identification, to); e == nil {
 				s.mu.Lock()
 				s.status.DiscoveryReplies++
 				s.mu.Unlock()
@@ -478,7 +504,39 @@ func (s *service) serveDiscovery(ctx context.Context, pc net.PacketConn, network
 				s.record("discovery_reply_write_failed")
 			}
 		}
+		if g, ok := s.cachedGateway(); ok {
+			reply(g, addr)
+			continue
+		}
+		// Only a client-triggered request reaches the vehicle. No discovery
+		// polling. The route check runs beside this loop, so later datagrams
+		// (clients retry every second or two) are still read and answered.
+		s.mu.Lock()
+		start := !s.discoveryProbing
+		s.discoveryProbing = true
+		s.mu.Unlock()
+		if !start {
+			continue
+		}
+		go func(to net.Addr) {
+			g, e := s.probe(ctx, false)
+			s.mu.Lock()
+			s.discoveryProbing = false
+			s.mu.Unlock()
+			if e == nil {
+				reply(g, to)
+			}
+		}(addr)
 	}
+}
+
+// isDiscoveryRequest accepts the empty HSFZ vehicle identification request.
+// Some clients pad it or send a short payload; the control word decides.
+func isDiscoveryRequest(b []byte) bool {
+	if len(b) < 6 || len(b) > 64 || binary.BigEndian.Uint16(b[4:]) != 0x11 {
+		return false
+	}
+	return int(binary.BigEndian.Uint32(b)) == len(b)-6
 }
 
 func (s *service) serveTCP(ctx context.Context, ln net.Listener, network *net.IPNet) {
@@ -614,6 +672,22 @@ func (s *service) relay(ctx context.Context, c net.Conn, v vehicle, localVIN ...
 			}
 			activity()
 			control := binary.BigEndian.Uint16(b[4:])
+			if virtualGateway && control == 0x11 {
+				// Vehicle identification over TCP: answer as the gateway does.
+				mac, e := s.hotspotMAC()
+				var ident []byte
+				if e == nil {
+					ident, e = tasuIdentification(localVIN[0], tasuGatewayAddress, mac)
+				}
+				if e == nil {
+					e = writeClient(ident)
+				}
+				if e != nil {
+					done <- e
+					return
+				}
+				continue
+			}
 			if virtualGateway && control != 1 {
 				// HSFZ keepalives terminate at the virtual gateway. TASU
 				// receives only diagnostic requests.

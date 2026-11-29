@@ -109,6 +109,7 @@ func (s *service) closeTASU() {
 	}
 	s.mu.Lock()
 	s.status.TASU = "idle"
+	s.status.TASURoute = ""
 	s.mu.Unlock()
 }
 

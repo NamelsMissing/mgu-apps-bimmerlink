@@ -86,8 +86,12 @@ func TestDevelopmentCapabilityPolicy(t *testing.T) {
 	if checkRequest(frame(1, []byte{0xf4, 0x12})) == nil {
 		t.Fatal("empty request")
 	}
-	if checkRequest(frame(0x11, nil)) == nil {
-		t.Fatal("TCP discovery accepted")
+	// ENET clients may repeat vehicle identification after connecting.
+	if checkRequest(frame(0x11, nil)) != nil {
+		t.Fatal("TCP vehicle identification refused")
+	}
+	if checkRequest(frame(0x11, []byte{1})) == nil {
+		t.Fatal("TCP vehicle identification with payload accepted")
 	}
 }
 

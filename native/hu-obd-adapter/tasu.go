@@ -24,9 +24,12 @@ var tasuWorker string
 //go:embed tasu-lock.js
 var tasuLockWorker string
 
+// One TASU session owns a request/reply stream. Its transport is either the
+// OBD Bridge app process (preferred: launched by MainApp with the app's own
+// SOME/IP identity) or the legacy standalone helper process.
 type tasuSession struct {
-	cmd    *exec.Cmd
-	input  io.WriteCloser
+	send   func(map[string]interface{}) error
+	closer func()
 	frames chan []byte
 	done   chan struct{}
 	mu     sync.Mutex
@@ -81,6 +84,83 @@ func installedApp(root string) (string, int, error) {
 }
 
 func (s *service) openTASU(ctx context.Context) (vehicle, error) {
+	if r := s.currentRelay(); r != nil {
+		t, ready := r.open()
+		return s.awaitTASU(ctx, t, ready, "app")
+	}
+	// The standalone helper runs outside MainApp's launcher. On the observed
+	// G21 it was accepted by TASU but never received a response event, so it
+	// is only a fallback while the OBD Bridge app is not running.
+	s.record("tasu_app_not_connected")
+	return s.openTASUHelper(ctx)
+}
+
+func (s *service) awaitTASU(ctx context.Context, t *tasuSession, ready <-chan bool, route string) (vehicle, error) {
+	select {
+	case <-ready:
+		s.mu.Lock()
+		s.status.TASURoute = route
+		s.mu.Unlock()
+		s.record("tasu_" + route + "_ready")
+		return t, nil
+	case <-t.done:
+		t.mu.Lock()
+		e := t.err
+		t.mu.Unlock()
+		return nil, e
+	case <-ctx.Done():
+		t.Close()
+		return nil, ctx.Err()
+	case <-time.After(8 * time.Second):
+		t.Close()
+		return nil, tasuFailure("availability_timeout")
+	}
+}
+
+// handleWorkerMessage applies one protocol message from either transport.
+// It reports false when the session must stop reading.
+func (s *service) handleWorkerMessage(t *tasuSession, m workerMessage, ready chan<- bool) bool {
+	switch m.Type {
+	case "tasu_trace":
+		s.observeTASU(m)
+		if m.Stage == "subscribed" {
+			s.record("tasu_subscribed")
+		}
+	case "ready":
+		select {
+		case ready <- true:
+		default:
+		}
+	case "probe_done":
+		select {
+		case t.frames <- nil:
+		case <-t.done:
+			return false
+		}
+	case "frame":
+		b, e := hex.DecodeString(m.Hex)
+		if e != nil || len(b) < 6 || len(b) > maxFrame+6 || int(binary.BigEndian.Uint32(b)) != len(b)-6 {
+			t.stop(errors.New("malformed TASU frame"))
+			return false
+		}
+		select {
+		case t.frames <- b:
+		case <-t.done:
+			return false
+		default:
+			t.stop(errors.New("TASU response queue exhausted"))
+			return false
+		}
+	case "error":
+		code := tasuErrorCode(tasuFailure(m.Code))
+		s.record("tasu_error_" + code)
+		t.stop(tasuFailure(code))
+		return false
+	}
+	return true
+}
+
+func (s *service) openTASUHelper(ctx context.Context) (vehicle, error) {
 	root, uid, e := installedApp(s.config.OAPDirectory)
 	if e != nil {
 		return nil, e
@@ -109,7 +189,17 @@ func (s *service) openTASU(ctx context.Context) (vehicle, error) {
 		out.Close()
 		return nil, workerStartFailure(e)
 	}
-	t := &tasuSession{cmd: cmd, input: in, frames: make(chan []byte, 32), done: make(chan struct{})}
+	t := &tasuSession{frames: make(chan []byte, 32), done: make(chan struct{})}
+	t.send = func(v map[string]interface{}) error {
+		b, _ := json.Marshal(v)
+		return writeAll(in, append(b, '\n'))
+	}
+	t.closer = func() {
+		in.Close()
+		if cmd.Process != nil {
+			cmd.Process.Kill()
+		}
+	}
 	ready := make(chan bool, 1)
 	outputDone := make(chan struct{})
 	go func() {
@@ -126,41 +216,7 @@ func (s *service) openTASU(ctx context.Context) (vehicle, error) {
 				t.stop(errors.New("malformed TASU worker message"))
 				return
 			}
-			switch m.Type {
-			case "tasu_trace":
-				s.observeTASU(m)
-				if m.Stage == "subscribed" {
-					s.record("tasu_subscribed")
-				}
-			case "ready":
-				select {
-				case ready <- true:
-				default:
-				}
-			case "probe_done":
-				select {
-				case t.frames <- nil:
-				case <-t.done:
-					return
-				}
-			case "frame":
-				b, e := hex.DecodeString(m.Hex)
-				if e != nil || len(b) < 6 || len(b) > maxFrame+6 || int(binary.BigEndian.Uint32(b)) != len(b)-6 {
-					t.stop(errors.New("malformed TASU frame"))
-					return
-				}
-				select {
-				case t.frames <- b:
-				case <-t.done:
-					return
-				default:
-					t.stop(errors.New("TASU response queue exhausted"))
-					return
-				}
-			case "error":
-				code := tasuErrorCode(tasuFailure(m.Code))
-				s.record("tasu_error_" + code)
-				t.stop(tasuFailure(code))
+			if !s.handleWorkerMessage(t, m, ready) {
 				return
 			}
 		}
@@ -173,22 +229,7 @@ func (s *service) openTASU(ctx context.Context) (vehicle, error) {
 		cmd.Wait()
 		t.stop(tasuFailure("worker_exited"))
 	}()
-	select {
-	case <-ready:
-		s.record("tasu_helper_ready")
-		return t, nil
-	case <-t.done:
-		t.mu.Lock()
-		e := t.err
-		t.mu.Unlock()
-		return nil, e
-	case <-ctx.Done():
-		t.Close()
-		return nil, ctx.Err()
-	case <-time.After(8 * time.Second):
-		t.Close()
-		return nil, tasuFailure("availability_timeout")
-	}
+	return s.awaitTASU(ctx, t, ready, "helper")
 }
 
 func (t *tasuSession) stop(e error) {
@@ -196,10 +237,10 @@ func (t *tasuSession) stop(e error) {
 		t.mu.Lock()
 		t.err = e
 		close(t.done)
+		closer := t.closer
 		t.mu.Unlock()
-		t.input.Close()
-		if t.cmd.Process != nil {
-			t.cmd.Process.Kill()
+		if closer != nil {
+			closer()
 		}
 	})
 }
@@ -240,8 +281,7 @@ func (t *tasuSession) WriteVINRequest(target byte) error {
 	if target != 0xdf {
 		return t.WriteFrame(b)
 	}
-	v, _ := json.Marshal(map[string]interface{}{"hex": hex.EncodeToString(b), "reportComplete": true})
-	return writeAll(t.input, append(v, '\n'))
+	return t.write(map[string]interface{}{"hex": hex.EncodeToString(b), "reportComplete": true})
 }
 func (t *tasuSession) WriteFrame(b []byte) error {
 	select {
@@ -252,6 +292,17 @@ func (t *tasuSession) WriteFrame(b []byte) error {
 	if len(b) >= 6 && binary.BigEndian.Uint16(b[4:]) == hsfzAliveCheck {
 		return nil
 	}
-	v, _ := json.Marshal(map[string]string{"hex": hex.EncodeToString(b)})
-	return writeAll(t.input, append(v, '\n'))
+	return t.write(map[string]interface{}{"hex": hex.EncodeToString(b)})
+}
+
+func (t *tasuSession) write(v map[string]interface{}) error {
+	select {
+	case <-t.done:
+		return io.ErrClosedPipe
+	default:
+	}
+	if t.send == nil {
+		return io.ErrClosedPipe
+	}
+	return t.send(v)
 }

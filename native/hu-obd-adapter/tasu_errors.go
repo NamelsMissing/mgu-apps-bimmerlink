@@ -19,7 +19,7 @@ func tasuErrorCode(e error) string {
 			return string(failure)
 		case "tas_connection_error", "invalid_request", "invalid_length", "wrong_identifier":
 			return string(failure)
-		case "request_busy", "method_timeout", "ecu_timeout", "request_timeout", "diagnostics_deactivated", "invalid_session", "exclusive_mode", "transport_rejected", "malformed_reply", "provider_unavailable", "coordinator_unavailable", "coordinator_lost", "method_verdict_invalid":
+		case "request_busy", "method_timeout", "ecu_timeout", "request_timeout", "diagnostics_deactivated", "invalid_session", "exclusive_mode", "transport_rejected", "malformed_reply", "provider_unavailable", "coordinator_unavailable", "coordinator_lost", "method_verdict_invalid", "app_disconnected", "app_not_connected":
 			return string(failure)
 		}
 	}

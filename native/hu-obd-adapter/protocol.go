@@ -74,6 +74,9 @@ func checkRequest(b []byte) error {
 	}
 	t := binary.BigEndian.Uint16(b[4:])
 	if t != 1 {
+		if t == 0x11 && len(b) == 6 {
+			return nil // vehicle identification request (also sent over TCP)
+		}
 		if t == hsfzAliveCheck && len(b) <= 8 {
 			return nil // legacy alive check forms
 		}

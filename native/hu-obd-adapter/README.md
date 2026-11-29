@@ -1,11 +1,11 @@
 # OBD Bridge service
 
 The `mgu-obd-adapter` service is the native companion for OBD Bridge
-`1.1.3`. It provides ENET discovery on UDP 6811 and diagnostic transport on
+`1.2.0`. It provides ENET discovery on UDP 6811 and diagnostic transport on
 TCP 6801 over the car hotspot. The committed Linux amd64 binary is built from
 this directory with the Go standard library.
 
-Version `1.1.3` supports the observed bootmod3 (BM3) sequence and adds HSFZ
+Version `1.1.3` added support for the observed bootmod3 (BM3) sequence and adds HSFZ
 keepalive handling for experimental BimmerLink use in ENET Wi-Fi mode. The
 real gateway handles its own keepalives. The virtual TASU gateway acknowledges
 addressed keepalive queries locally and consumes keepalive responses without
@@ -126,6 +126,23 @@ For BimmerLink, record the exact adapter profile and whether it produces
 discovery, TCP, and an actual diagnostic request. Wireless CarPlay and
 cellular status do not establish an app's local network route. The xA Ultra
 profile remains unverified with this generic endpoint.
+
+### 1.2.0 TASU app relay
+
+The 1.1.x standalone helper was started by this root service under the app
+UID. On the G21 it received TASU verdicts but zero `sendTasuResponse`
+callbacks, while TASU apps started by MainApp receive their replies. In
+1.2.0 the OBD Bridge app connects to the group-restricted
+`/run/mgu-obd-adapter/tasu-relay.sock` and runs each request with the same
+session code (`tasu-worker.js`, kept byte-identical in the app). The service
+records `tasu_app_connected` / `tasu_app_disconnected`, and status reports
+`appRelay` and `tasuRoute` (`app` or `helper`). The helper is used only when
+the app is not connected.
+
+When the app connects while the hotspot is listening and no client is active,
+the service resolves the vehicle identity once. A validated TASU identity is
+cached until the hotspot binding, the app relay or the TASU transport ends.
+A real ENET gateway is still re-discovered after 30 seconds.
 
 ### 1.1.3 discovery and retry behavior
 
