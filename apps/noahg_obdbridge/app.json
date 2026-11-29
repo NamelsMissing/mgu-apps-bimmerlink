@@ -2,7 +2,7 @@
   "id": "noahg_obdbridge",
   "title": "OBD Bridge",
   "description": "ENET diagnostics over the car hotspot with BM3 support and experimental BimmerLink connectivity.",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "vendor": "noahg",
   "loggingId": "NOBD",
   "iconGlyph": "network",
@@ -72,5 +72,6 @@
       ]
     }
   ],
-  "settings": []
+  "settings": [],
+  "mguAppStartType": "autostart"
 }

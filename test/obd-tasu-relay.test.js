@@ -98,3 +98,10 @@ test('relay reports proxy failures to the service', async t => {
     while (!received.some(m => m.rid === 7)) { if (Date.now() > end) throw new Error('no reply'); await new Promise(r => setTimeout(r, 5)); }
     assert.deepEqual(received.find(m => m.rid === 7), { rid: 7, type: 'error', code: 'config_invalid' });
 });
+
+test('app warns against the service version it requires', () => {
+    const manifest = require('../apps/noahg_obdbridge/app.json');
+    const main = fs.readFileSync(path.join(app, 'main.js'), 'utf8');
+    assert.equal(main.match(/const SERVICE_VERSION = '([^']+)'/)[1], manifest.requires['mgu-obd-adapter']);
+    assert.equal(manifest.mguAppStartType, 'autostart');
+});

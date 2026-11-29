@@ -1,7 +1,7 @@
 # OBD Bridge
 
 OBD Bridge exposes a bounded ENET diagnostic connection through the car's
-existing Wi-Fi hotspot. Version `1.2.2` includes the ID7 control app and the
+existing Wi-Fi hotspot. Version `1.2.3` includes the ID7 control app and the
 Store-managed `mgu-obd-adapter` companion service.
 
 The bridge supports the observed bootmod3 (BM3) diagnostic protocol.
@@ -37,9 +37,10 @@ numbers, and raw diagnostic payloads.
 
 ## Try BimmerLink over ENET Wi-Fi
 
-1. Install or update OBD Bridge `1.2.2` and its companion service in MGU Store.
+1. Install or update OBD Bridge `1.2.3` and its companion service in MGU Store.
    Park the vehicle and enable the car hotspot.
-2. Open the **OBD Bridge** app on the iDrive and leave it running. When the
+2. The **OBD Bridge** app starts automatically with the iDrive (about
+   1-2 minutes after start-up). It must stay running; you do not have to open it. When the
    app connects to the service, the service reads the VIN once over TASU.
    Wait until the status shows `Vehicle route: tasu vin verified` and
    `app link: yes`. If it does not, press **Check route**.
@@ -55,6 +56,14 @@ numbers, and raw diagnostic payloads.
 Available reads depend on the vehicle, adapter profile, and diagnostic route.
 The bridge uses HSFZ over IPv4. It blocks functions such as clearing faults,
 battery registration, and actuator control.
+
+### Changes in 1.2.3
+
+- The app declares `mguAppStartType: autostart`, so MainApp starts it after
+  boot and the TASU app relay is available without opening the app. On the
+  G21 the other autostart apps start 80-100 s after boot.
+- The outdated-service warning compares against the required service
+  version, so an app-only update no longer warns. The service stays `1.2.2`.
 
 ### Changes in 1.2.2
 
