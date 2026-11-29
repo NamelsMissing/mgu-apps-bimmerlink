@@ -108,7 +108,7 @@ mgu.run({ async start(ctx) {
             const level = /failed|error/.test(entry.code) ? 'ERROR' : /unavailable|malformed|closed/.test(entry.code) ? 'WARN' : 'INFO';
             return entry.time.slice(0, 19).replace('T', ' ') + '  ' + level + '  ' + (errors[entry.code] || entry.code.replace(/_/g, ' '));
         })] : state ? [
-            names[state.state] || state.state,
+            state.version && state.version !== ctx.spec.version ? 'Service ' + state.version + ' is outdated - restart the car or reinstall the OBD Bridge service' : names[state.state] || state.state,
             'Network: ' + (state.hotspot || '--') + '    ' + (state.address || 'waiting for ' + (state.expectedHotspot || 'network address')),
             'Vehicle route: ' + state.backend.replace(/_/g, ' ') + '    Firewall: ' + (state.firewall || 'unknown') + '    TASU: ' + (state.tasu || 'idle') + (state.tasuRoute ? ' via ' + state.tasuRoute : '') + ' / app link: ' + (state.appRelay ? 'yes' : 'no') + ' / subscribed: ' + ((state.tasuTrace || {}).subscriptions || 0),
             'Client: ' + (state.clientConnected ? (state.clientIp || 'connected') : 'none') + '    Discovery: ' + (state.discoveryRequests || 0) + ' received / ' + (state.discoveryReplies || 0) + ' answered / ' + (state.discoveryWriteFailures || 0) + ' send errors / ' + (state.discoveryInvalid || 0) + ' invalid',

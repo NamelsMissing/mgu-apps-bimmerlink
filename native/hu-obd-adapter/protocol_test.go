@@ -138,3 +138,33 @@ func FuzzHSFZ(f *testing.F) {
 		}
 	})
 }
+
+func TestBimmerLinkDynamicDIDReads(t *testing.T) {
+	req := func(target byte, u ...byte) []byte { return frame(1, append([]byte{0xf4, target}, u...)) }
+	for _, b := range [][]byte{
+		req(0x12, 0x2c, 3, 0xf3, 3),
+		req(0x18, 0x2c, 3, 0xf3, 0x10),
+		req(0x12, 0x2c, 1, 0xf3, 3, 0x40, 0x98, 1, 2),
+		req(0x12, 0x2c, 1, 0xf3, 3, 0x40, 0x98, 1, 2, 0x58, 0x0f, 3, 1),
+		req(0x12, 0x22, 0xf3, 3),
+	} {
+		if e := checkRequest(b); e != nil {
+			t.Fatalf("% x refused: %v", b, e)
+		}
+	}
+	for _, b := range [][]byte{
+		req(0x12, 0x2c, 3),                                                 // clear all
+		req(0x12, 0x2c, 3, 0xf2, 0),                                        // outside F3xx
+		req(0x12, 0x2c, 3, 0xf3, 3, 0),                                     // trailing byte
+		req(0x12, 0x2c, 1, 0xf3, 3),                                        // empty definition
+		req(0x12, 0x2c, 1, 0xf3, 3, 0x40, 0x98, 1),                         // truncated entry
+		req(0x12, 0x2c, 1, 0xf3, 3, 0xf3, 0x01, 1, 2),                      // nested dynamic DID
+		req(0x12, 0x2c, 1, 0xf3, 3, 0x40, 0x98, 0, 2),                      // position 0
+		req(0x12, 0x2c, 2, 0xf3, 3, 0x14, 0, 0, 0, 1, 1),                   // memory address
+		req(0x18, 0x2c, 2, 0xf3, 1, 0x24, 0x80, 0x7f, 0xfe, 0x50, 0, 0xff), // BM3 memory form off-DME
+	} {
+		if checkRequest(b) == nil {
+			t.Fatalf("% x accepted", b)
+		}
+	}
+}

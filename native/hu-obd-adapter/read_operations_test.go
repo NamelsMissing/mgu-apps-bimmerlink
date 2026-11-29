@@ -21,8 +21,8 @@ func TestBMWIdentificationReadProfile(t *testing.T) {
 		t.Fatal("observed bootmod3 gateway setup blocked", e)
 	}
 	for _, payload := range []string{
-		"2c03", "2c03f302", "2c02f30124807ffe500100", "2c02f30124807ffe5100ff",
-		"2c02f30224807ffe5000ff", "2c02f30124807ffe5000ff00", "2c01f301f1010101",
+		"2c03", "2c02f30124807ffe500100", "2c02f30124807ffe5100ff",
+		"2c02f30224807ffe5000ff", "2c02f30124807ffe5000ff00", "2c01f301f1010100", "2c01f301f3010101",
 		"3101020500000000", "310102050500004295012d01", "310102050600000000012d01",
 		"310302050600004295012d01", "3101ff000600004295012d01",
 		"3400440000000000000001", "3d24807ffe500001ff",
@@ -32,9 +32,9 @@ func TestBMWIdentificationReadProfile(t *testing.T) {
 			t.Fatal("unvalidated operation allowed", payload)
 		}
 	}
-	u, _ := hex.DecodeString("2c03f301")
+	u, _ := hex.DecodeString("2c02f30124807ffe5000ff")
 	if checkRequest(frame(1, append([]byte{0xf4, 0x18}, u...))) == nil {
-		t.Fatal("DME profile applied to another ECU")
+		t.Fatal("DME memory profile applied to another ECU")
 	}
 	for _, attempt := range []struct {
 		target  byte

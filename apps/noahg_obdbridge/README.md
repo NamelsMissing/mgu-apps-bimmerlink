@@ -1,7 +1,7 @@
 # OBD Bridge
 
 OBD Bridge exposes a bounded ENET diagnostic connection through the car's
-existing Wi-Fi hotspot. Version `1.2.0` includes the ID7 control app and the
+existing Wi-Fi hotspot. Version `1.2.1` includes the ID7 control app and the
 Store-managed `mgu-obd-adapter` companion service.
 
 The bridge supports the observed bootmod3 (BM3) diagnostic protocol.
@@ -37,7 +37,7 @@ numbers, and raw diagnostic payloads.
 
 ## Try BimmerLink over ENET Wi-Fi
 
-1. Install or update OBD Bridge `1.2.0` and its companion service in MGU Store.
+1. Install or update OBD Bridge `1.2.1` and its companion service in MGU Store.
    Park the vehicle and enable the car hotspot.
 2. Open the **OBD Bridge** app on the iDrive and leave it running. When the
    app connects to the service, the service reads the VIN once over TASU.
@@ -55,6 +55,15 @@ numbers, and raw diagnostic payloads.
 Available reads depend on the vehicle, adapter profile, and diagnostic route.
 The bridge uses HSFZ over IPv4. It blocks functions such as clearing faults,
 battery registration, and actuator control.
+
+### Changes in 1.2.1
+
+- First vehicle test (G21): BimmerLink connected over the app relay and read
+  vehicle information. Live data and DPF failed because BimmerLink builds
+  volatile dynamic DIDs (`0x2C 03/01 F3xx`), which were blocked. Clearing one
+  F3xx DID and defining it from ordinary source DIDs is now allowed on any
+  ECU. Define-by-memory-address stays limited to the observed BM3 forms.
+- The app warns when the running service version differs from the app.
 
 ### Changes in 1.2.0
 
@@ -76,7 +85,7 @@ Requirements:
 
 - Node.js 22 or later
 - Python 3.12 or later
-- Go 1.23 or later (the committed `1.2.0` service binary was built with
+- Go 1.23 or later (the committed `1.2.1` service binary was built with
   Go 1.24.7; another Go release produces a different binary hash)
 
 From the repository root:

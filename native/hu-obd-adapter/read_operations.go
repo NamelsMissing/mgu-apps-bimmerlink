@@ -15,6 +15,9 @@ func checkBMWReadOperation(b []byte) error {
 	if b[7] == 0x40 && bytes.Equal(u, []byte{0x31, 1, 0x10, 1, 0x0a, 0x0a, 0x43}) {
 		return nil
 	}
+	if u[0] == 0x2c && isDynamicDIDByIdentifier(u) {
+		return nil
+	}
 	if b[7] != 0x12 {
 		return requestDenied{0x31}
 	}
@@ -39,4 +42,32 @@ func checkBMWReadOperation(b []byte) error {
 		}
 	}
 	return requestDenied{0x31}
+}
+
+// BimmerLink live data builds volatile dynamic DIDs (F300-F3FF) from ordinary
+// readable DIDs, then reads them with 0x22. Clearing one DID or defining it by
+// source identifier changes no stored ECU data; definitions are lost on the
+// next session change or ECU sleep. Define-by-memory-address (0x02) and
+// clear-all remain limited to the observed BM3 forms above.
+func isDynamicDIDByIdentifier(u []byte) bool {
+	if len(u) < 4 || u[2] != 0xf3 {
+		return false
+	}
+	switch u[1] {
+	case 3: // clearDynamicallyDefinedDataIdentifier for one DID
+		return len(u) == 4
+	case 1: // defineByIdentifier: sourceDID(2) position(1) size(1), repeated
+		n := len(u) - 4
+		if n < 4 || n%4 != 0 || n/4 > 64 {
+			return false
+		}
+		for i := 4; i < len(u); i += 4 {
+			src := binary.BigEndian.Uint16(u[i:])
+			if src>>8 == 0xf3 || u[i+2] == 0 || u[i+3] == 0 {
+				return false // no nesting, positions are 1-based, sizes non-zero
+			}
+		}
+		return true
+	}
+	return false
 }

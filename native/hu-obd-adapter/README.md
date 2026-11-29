@@ -1,7 +1,7 @@
 # OBD Bridge service
 
 The `mgu-obd-adapter` service is the native companion for OBD Bridge
-`1.2.0`. It provides ENET discovery on UDP 6811 and diagnostic transport on
+`1.2.1`. It provides ENET discovery on UDP 6811 and diagnostic transport on
 TCP 6801 over the car hotspot. The committed Linux amd64 binary is built from
 this directory with the Go standard library.
 
@@ -126,6 +126,14 @@ For BimmerLink, record the exact adapter profile and whether it produces
 discovery, TCP, and an actual diagnostic request. Wireless CarPlay and
 cellular status do not establish an app's local network route. The xA Ultra
 profile remains unverified with this generic endpoint.
+
+### 1.2.1 BimmerLink dynamic DIDs
+
+BimmerLink live data clears a dynamic DID (`2C 03 F3xx`), defines it from
+ordinary source DIDs (`2C 01 F3xx [DID position size]...`, at most 64
+entries, no nested F3xx sources) and reads it with `22 F3xx`. These volatile
+definitions are allowed on every ECU. Clear-all and define-by-memory-address
+remain blocked except for the observed BM3 forms.
 
 ### 1.2.0 TASU app relay
 
