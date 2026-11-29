@@ -1,10 +1,10 @@
 {
   "schema": 1,
   "id": "noahg_obdbridge",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "mguHmi": [
     "ID7"
   ],
-  "sha256": "5ad681d95011e615927eaa81a39bafd58c894c35a4f8a7507e318bc70277058a",
-  "sourceSha256": "e142eacbf1ccdee391ece5160f3faa55cba87c69df6d2453834223bc859d7908"
+  "sha256": "9bed2dd2462c6601c7b3bef625715e34dee0b3e84496dd33cb25a320356d4129",
+  "sourceSha256": "9a4f14f002b22d5aa26714be722f05f55e6a3e7642247a934fad020835117243"
 }

@@ -12,11 +12,13 @@ type tasuTrace struct {
 	Matched       uint64 `json:"matched"`
 	Ignored       uint64 `json:"ignored"`
 	Unowned       uint64 `json:"unowned"`
-	Target        string `json:"target,omitempty"`
-	Service       string `json:"service,omitempty"`
-	Verdict       string `json:"verdict,omitempty"`
-	LastEvent     string `json:"lastEvent,omitempty"`
-	LastIgnore    string `json:"lastIgnore,omitempty"`
+	// TransportRejected counts single requests TASU could not deliver.
+	TransportRejected uint64 `json:"transportRejected"`
+	Target            string `json:"target,omitempty"`
+	Service           string `json:"service,omitempty"`
+	Verdict           string `json:"verdict,omitempty"`
+	LastEvent         string `json:"lastEvent,omitempty"`
+	LastIgnore        string `json:"lastIgnore,omitempty"`
 }
 
 type workerMessage struct {
@@ -40,7 +42,7 @@ func (s *service) observeTASU(m workerMessage) {
 	case "callback":
 		t.Callbacks++
 	case "request":
-		*t = tasuTrace{Requests: t.Requests + 1, Unowned: t.Unowned, Subscriptions: t.Subscriptions, Callbacks: t.Callbacks, Target: fmt.Sprintf("0x%02X", m.Target), Service: fmt.Sprintf("0x%02X", m.SID)}
+		*t = tasuTrace{Requests: t.Requests + 1, Unowned: t.Unowned, TransportRejected: t.TransportRejected, Subscriptions: t.Subscriptions, Callbacks: t.Callbacks, Target: fmt.Sprintf("0x%02X", m.Target), Service: fmt.Sprintf("0x%02X", m.SID)}
 	case "verdict":
 		switch m.Code {
 		case "NO_ERROR", "REQUEST_PENDING", "TAS_CONNECTION_ERROR", "TIMEOUT_ERROR", "DEACTIVATED", "INVALID_REQUEST", "INVALID_LENGTH", "APP_REQUEST_TEMPORARILY_NOT_ACCEPTED", "INVALID_SESSION", "EXCLUSIVE_MODE_REQUESTED", "EXCLUSIVE_MODE_OCCUPIED", "EXCLUSIVE_MODE_ACTIVE", "EXCLUSIVE_MODE_PENDING", "WRONG_IDENTIFIER", "INVALID_VERDICT":
@@ -66,6 +68,9 @@ func (s *service) observeTASU(m workerMessage) {
 	case "other_ecu", "other_reply":
 		t.Ignored++
 		t.LastIgnore = m.Stage
+	case "transport_rejected":
+		t.TransportRejected++
+		t.LastIgnore = "transport_rejected"
 	case "unowned":
 		t.Unowned++
 	}

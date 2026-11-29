@@ -267,3 +267,39 @@ test('pending method verdict without a callback times out and late replies canno
     assert.equal(frames.length, 1);
     assert.equal(Buffer.from(frames[0].hex, 'hex').readUInt16BE(4), 2);
 });
+
+test('TASU transport rejection ends only that request, the session stays usable', async t => {
+    for (const early of [false, true]) {
+        const events = [], calls = [];
+        let session;
+        const rejected = () => { const b = Buffer.alloc(9); b[2] = 0x7f; session.reply({ errorCode: 0, udsResponse: b }); };
+        const proxy = { callMethod(name, p) {
+            calls.push(p.targetAddress);
+            if (p.targetAddress === 0x63) { if (early) rejected(); else setTimeout(rejected, 5); }
+            else setTimeout(() => response(session, 0x12, [0x62, 0xf1, 0x90, 1]), 5);
+            return Promise.resolve('NO_ERROR');
+        } };
+        session = createSession(proxy, e => events.push(e)); t.after(() => session.stop());
+        session.availability(true);
+        session.enqueue(pack(1, Buffer.from([0xf4, 0x63, 0x22, 0xf1, 0x90])).toString('hex'));
+        session.enqueue(request([0x22, 0xf1, 0x90]));
+        await until(() => events.filter(e => e.type === 'frame').length === 3 || events.some(e => e.type === 'error'));
+        assert(!events.some(e => e.type === 'error'), 'session failed');
+        assert.deepEqual(calls, [0x63, 0x12]);
+        const frames = events.filter(e => e.type === 'frame').map(e => Buffer.from(e.hex, 'hex'));
+        assert.deepEqual(frames.map(f => f.readUInt16BE(4)), [2, 2, 1]); // ack, ack, ECU reply
+        assert.equal(frames[0][7], 0x63);
+        assert(events.some(e => e.stage === 'transport_rejected' && e.target === 0x63 && e.sid === 0x22));
+    }
+});
+
+test('VIN probe still reports a transport rejection as a route failure', async t => {
+    const events = [];
+    let session;
+    const proxy = { callMethod() { setTimeout(() => { const b = Buffer.alloc(9); b[2] = 0x7f; session.reply({ errorCode: 0, udsResponse: b }); }, 5); return Promise.resolve('NO_ERROR'); } };
+    session = createSession(proxy, e => events.push(e)); t.after(() => session.stop());
+    session.availability(true);
+    session.enqueue(pack(1, Buffer.from([0xf4, 0xdf, 0x22, 0xf1, 0x90])).toString('hex'), true);
+    await until(() => events.some(e => e.type === 'error'));
+    assert.equal(events.find(e => e.type === 'error').code, 'transport_rejected');
+});

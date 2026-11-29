@@ -110,7 +110,7 @@ function start(options) {
         sock.on('connect', () => {
             connected = true; warned = false;
             log.info('TASU relay connected to OBD Bridge service');
-            send({ type: 'hello', sid: 0 });
+            send({ type: 'hello', rid: 0 });
         });
         sock.on('data', chunk => {
             text += chunk.toString('utf8');
@@ -136,31 +136,31 @@ function start(options) {
         });
     }
     function handle(m, send) {
-        if (!m || typeof m.sid !== 'number' || m.sid < 1) return;
-        const sid = m.sid;
+        if (!m || typeof m.rid !== 'number' || m.rid < 1) return;
+        const rid = m.rid;
         if (m.op === 'open') {
-            if (sessions.has(sid)) return;
+            if (sessions.has(rid)) return;
             const session = createSession({ callMethod: (name, params, timeout) => provider.get().then(p => p.callMethod(name, params, timeout)) },
                 value => {
-                    send(Object.assign({ sid }, value));
-                    if (value.type === 'error') { const s = sessions.get(sid); if (s) { s.stop(); provider.remove(s); sessions.delete(sid); } }
+                    send(Object.assign({}, value, { rid }));
+                    if (value.type === 'error') { const s = sessions.get(rid); if (s) { s.stop(); provider.remove(s); sessions.delete(rid); } }
                 }, { acquire });
-            sessions.set(sid, session);
+            sessions.set(rid, session);
             provider.get().then(() => {
-                if (!sessions.has(sid)) return;
-                send({ sid, type: 'tasu_trace', stage: 'subscribed' });
+                if (!sessions.has(rid)) return;
+                send({ rid, type: 'tasu_trace', stage: 'subscribed' });
                 provider.add(session);
             }, e => {
-                if (!sessions.has(sid)) return;
-                sessions.delete(sid); session.stop();
-                send({ sid, type: 'error', code: e && e.code || 'proxy_init_failed' });
+                if (!sessions.has(rid)) return;
+                sessions.delete(rid); session.stop();
+                send({ rid, type: 'error', code: e && e.code || 'proxy_init_failed' });
             });
         } else if (m.op === 'frame') {
-            const s = sessions.get(sid);
+            const s = sessions.get(rid);
             if (s) s.enqueue(m.hex, m.reportComplete === true);
         } else if (m.op === 'close') {
-            const s = sessions.get(sid);
-            if (s) { s.stop(); provider.remove(s); sessions.delete(sid); }
+            const s = sessions.get(rid);
+            if (s) { s.stop(); provider.remove(s); sessions.delete(rid); }
         }
     }
     open();

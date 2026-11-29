@@ -1,7 +1,7 @@
 # OBD Bridge
 
 OBD Bridge exposes a bounded ENET diagnostic connection through the car's
-existing Wi-Fi hotspot. Version `1.2.1` includes the ID7 control app and the
+existing Wi-Fi hotspot. Version `1.2.2` includes the ID7 control app and the
 Store-managed `mgu-obd-adapter` companion service.
 
 The bridge supports the observed bootmod3 (BM3) diagnostic protocol.
@@ -37,7 +37,7 @@ numbers, and raw diagnostic payloads.
 
 ## Try BimmerLink over ENET Wi-Fi
 
-1. Install or update OBD Bridge `1.2.1` and its companion service in MGU Store.
+1. Install or update OBD Bridge `1.2.2` and its companion service in MGU Store.
    Park the vehicle and enable the car hotspot.
 2. Open the **OBD Bridge** app on the iDrive and leave it running. When the
    app connects to the service, the service reads the VIN once over TASU.
@@ -55,6 +55,19 @@ numbers, and raw diagnostic payloads.
 Available reads depend on the vehicle, adapter profile, and diagnostic route.
 The bridge uses HSFZ over IPv4. It blocks functions such as clearing faults,
 battery registration, and actuator control.
+
+### Changes in 1.2.2
+
+- G21 test: all BimmerLink functions worked, but a connection error appeared
+  right after connecting. One request was rejected by TASU's transport
+  (`transport_rejected`), which ended the whole session. Like a real ENET
+  gateway, the bridge now acknowledges such a request and lets only that
+  request time out; the session continues. The VIN route check still treats
+  it as a failure. Status counts these as `transportRejected`.
+- Fixed the app relay key: it reused `sid`, which helper traces use for the
+  UDS service ID, so request traces were dropped (status showed
+  `TASU calls: 0`).
+- Clearing the fault memory (`0x14`) stays blocked.
 
 ### Changes in 1.2.1
 
@@ -85,7 +98,7 @@ Requirements:
 
 - Node.js 22 or later
 - Python 3.12 or later
-- Go 1.23 or later (the committed `1.2.1` service binary was built with
+- Go 1.23 or later (the committed `1.2.2` service binary was built with
   Go 1.24.7; another Go release produces a different binary hash)
 
 From the repository root:

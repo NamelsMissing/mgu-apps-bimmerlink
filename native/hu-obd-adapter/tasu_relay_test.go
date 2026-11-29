@@ -27,12 +27,12 @@ func startFakeApp(t *testing.T, c net.Conn, vin string) *fakeApp {
 		c.Write(append(b, '\n'))
 	}
 	go func() {
-		send(map[string]interface{}{"type": "hello", "sid": 0})
+		send(map[string]interface{}{"type": "hello", "rid": 0})
 		scan := bufio.NewScanner(c)
 		for scan.Scan() {
 			var m struct {
 				Op             string `json:"op"`
-				SID            uint64 `json:"sid"`
+				RID            uint64 `json:"rid"`
 				Hex            string `json:"hex"`
 				ReportComplete bool   `json:"reportComplete"`
 			}
@@ -42,21 +42,21 @@ func startFakeApp(t *testing.T, c net.Conn, vin string) *fakeApp {
 			}
 			switch m.Op {
 			case "open":
-				a.opened <- m.SID
-				send(map[string]interface{}{"sid": m.SID, "type": "tasu_trace", "stage": "subscribed"})
-				send(map[string]interface{}{"sid": m.SID, "type": "ready"})
+				a.opened <- m.RID
+				send(map[string]interface{}{"rid": m.RID, "type": "tasu_trace", "stage": "subscribed"})
+				send(map[string]interface{}{"rid": m.RID, "type": "ready"})
 			case "close":
-				a.closed <- m.SID
+				a.closed <- m.RID
 			case "frame":
 				a.frames <- m.Hex
 				req, _ := hex.DecodeString(m.Hex)
 				ack := frame(2, req[6:])
-				send(map[string]interface{}{"sid": m.SID, "type": "frame", "hex": hex.EncodeToString(ack)})
+				send(map[string]interface{}{"rid": m.RID, "type": "frame", "hex": hex.EncodeToString(ack)})
 				if len(req) == 11 && req[8] == 0x22 && req[9] == 0xf1 && req[10] == 0x90 {
 					reply := frame(1, append([]byte{0x12, req[6], 0x62, 0xf1, 0x90}, []byte(vin)...))
-					send(map[string]interface{}{"sid": m.SID, "type": "frame", "hex": hex.EncodeToString(reply)})
+					send(map[string]interface{}{"rid": m.RID, "type": "frame", "hex": hex.EncodeToString(reply)})
 					if m.ReportComplete {
-						send(map[string]interface{}{"sid": m.SID, "type": "probe_done"})
+						send(map[string]interface{}{"rid": m.RID, "type": "probe_done"})
 					}
 				}
 			}
@@ -254,5 +254,35 @@ func TestDiscoveryDoesNotBlockDuringRouteCheck(t *testing.T) {
 	client.WriteTo(discoveryProbe, pc.LocalAddr())
 	if n, _, e = client.ReadFrom(buf); e != nil || string(buf[:n]) != string(ident) {
 		t.Fatal("cached identity not answered", e)
+	}
+}
+
+// Helper trace messages carry the UDS service ID in "sid". The relay key must
+// not collide with it, or request traces are dropped or misrouted.
+func TestRelayKeepsServiceIDInTraces(t *testing.T) {
+	s := newService(defaults())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	svc, app := net.Pipe()
+	a := startFakeApp(t, app, "WBA12345678901234")
+	s.attachRelay(ctx, svc)
+	if _, e := s.ensureTASU(ctx); e != nil {
+		t.Fatal(e)
+	}
+	rid := <-a.opened
+	b, _ := json.Marshal(map[string]interface{}{"rid": rid, "type": "tasu_trace", "stage": "request", "target": 0x12, "sid": 0x22})
+	app.Write(append(b, '\n'))
+	b, _ = json.Marshal(map[string]interface{}{"rid": rid, "type": "tasu_trace", "stage": "transport_rejected", "target": 0x63, "sid": 0x22})
+	app.Write(append(b, '\n'))
+	deadline := time.Now().Add(time.Second)
+	for {
+		tr := s.snapshot().TASUTrace
+		if tr.Requests == 1 && tr.Service == "0x22" && tr.Target == "0x12" && tr.TransportRejected == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("trace not observed: %+v", tr)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

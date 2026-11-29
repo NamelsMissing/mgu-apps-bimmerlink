@@ -63,12 +63,12 @@ test('relay executes service frames through the app TASU proxy', async t => {
     t.after(() => { client.stop(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
     const until = async predicate => { const end = Date.now() + 2000; while (!predicate()) { if (Date.now() > end) throw new Error('timeout ' + JSON.stringify(received)); await new Promise(r => setTimeout(r, 5)); } };
     await until(() => received.some(m => m.type === 'hello'));
-    service.write(JSON.stringify({ op: 'open', sid: 1 }) + '\n');
-    await until(() => received.some(m => m.sid === 1 && m.type === 'ready'));
-    assert(received.some(m => m.sid === 1 && m.stage === 'subscribed'));
+    service.write(JSON.stringify({ op: 'open', rid: 1 }) + '\n');
+    await until(() => received.some(m => m.rid === 1 && m.type === 'ready'));
+    assert(received.some(m => m.rid === 1 && m.stage === 'subscribed'));
     const req = Buffer.from([0, 0, 0, 5, 0, 1, 0xf4, 0x12, 0x22, 0xf1, 0x90]).toString('hex');
-    service.write(JSON.stringify({ op: 'frame', sid: 1, hex: req }) + '\n');
-    await until(() => received.filter(m => m.sid === 1 && m.type === 'frame').length >= 2);
+    service.write(JSON.stringify({ op: 'frame', rid: 1, hex: req }) + '\n');
+    await until(() => received.filter(m => m.rid === 1 && m.type === 'frame').length >= 2);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].targetAddress, 0x12);
     assert.equal(calls[0].serviceID, 0x22);
@@ -94,7 +94,7 @@ test('relay reports proxy failures to the service', async t => {
     t.after(() => { client.stop(); server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
     const end = Date.now() + 2000;
     while (!service || !received.length) { if (Date.now() > end) throw new Error('no connect'); await new Promise(r => setTimeout(r, 5)); }
-    service.write(JSON.stringify({ op: 'open', sid: 7 }) + '\n');
-    while (!received.some(m => m.sid === 7)) { if (Date.now() > end) throw new Error('no reply'); await new Promise(r => setTimeout(r, 5)); }
-    assert.deepEqual(received.find(m => m.sid === 7), { sid: 7, type: 'error', code: 'config_invalid' });
+    service.write(JSON.stringify({ op: 'open', rid: 7 }) + '\n');
+    while (!received.some(m => m.rid === 7)) { if (Date.now() > end) throw new Error('no reply'); await new Promise(r => setTimeout(r, 5)); }
+    assert.deepEqual(received.find(m => m.rid === 7), { rid: 7, type: 'error', code: 'config_invalid' });
 });

@@ -100,7 +100,19 @@ function createSession(proxy, emit, options) {
             return;
         }
         if (eventVerdict !== 'NO_ERROR') return fail(eventVerdict === 'INVALID_VERDICT' ? 'malformed_reply' : verdictError(eventVerdict));
-        if (b.length >= 5 && b[2] === 0x7f) return fail('transport_rejected');
+        if (b.length >= 5 && b[2] === 0x7f) {
+            // TASU could not deliver this one request (for example an ECU that
+            // is absent or asleep). A real ENET gateway acknowledges and the
+            // client times out that request only; the session stays usable.
+            // The private VIN probe still reports it as a route failure.
+            if (active.reportComplete) return fail('transport_rejected');
+            const req = active;
+            emit({ type: 'tasu_trace', stage: 'transport_rejected', target: req.target, sid: req.uds[0] });
+            clearTimeout(idle); idle = null;
+            req.complete = true;
+            if (req.accepted) clear();
+            return;
+        }
         if (b.length < 10) return fail('malformed_reply');
         const req = active, uds = Array.prototype.slice.call(b.slice(9));
         if (uds[0] === 0x7f && uds.length < 3) return fail('malformed_reply');

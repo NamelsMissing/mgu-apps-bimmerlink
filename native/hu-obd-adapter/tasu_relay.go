@@ -19,16 +19,17 @@ import (
 // group-restricted socket and executes TASU requests on the service's behalf.
 //
 // Service -> app, one JSON object per line:
-//   {"op":"open","sid":N}  {"op":"frame","sid":N,"hex":...,"reportComplete":bool}  {"op":"close","sid":N}
-// App -> service: the helper's protocol messages with "sid" added, and
-//   {"type":"hello","sid":0} once per connection.
+//   {"op":"open","rid":N}  {"op":"frame","rid":N,"hex":...,"reportComplete":bool}  {"op":"close","rid":N}
+// App -> service: the helper's protocol messages with "rid" added, and
+//   {"type":"hello","rid":0} once per connection. ("sid" is the UDS service
+//   ID inside helper trace messages, so the relay uses its own key.)
 
 const relaySocketName = "tasu-relay.sock"
 
 var errRelayClosed = errors.New("TASU app relay closed")
 
 type relayMessage struct {
-	SID uint64 `json:"sid"`
+	RID uint64 `json:"rid"`
 	workerMessage
 }
 
@@ -80,7 +81,7 @@ func (r *tasuRelay) open() (*tasuSession, chan bool) {
 	r.mu.Unlock()
 	t.send = func(v map[string]interface{}) error {
 		v["op"] = "frame"
-		v["sid"] = id
+		v["rid"] = id
 		return r.write(v)
 	}
 	t.closer = func() {
@@ -89,10 +90,10 @@ func (r *tasuRelay) open() (*tasuSession, chan bool) {
 		delete(r.sessions, id)
 		r.mu.Unlock()
 		if open {
-			r.write(map[string]interface{}{"op": "close", "sid": id})
+			r.write(map[string]interface{}{"op": "close", "rid": id})
 		}
 	}
-	if e := r.write(map[string]interface{}{"op": "open", "sid": id}); e != nil {
+	if e := r.write(map[string]interface{}{"op": "open", "rid": id}); e != nil {
 		t.stop(tasuFailure("app_disconnected"))
 	}
 	return t, ready
@@ -165,16 +166,16 @@ func (s *service) serveRelay(ctx context.Context, r *tasuRelay) {
 		if json.Unmarshal(scan.Bytes(), &m) != nil {
 			return
 		}
-		if m.SID == 0 {
+		if m.RID == 0 {
 			continue // hello
 		}
-		rs := r.session(m.SID)
+		rs := r.session(m.RID)
 		if rs == nil {
 			continue // late message for a closed session
 		}
 		if !s.handleWorkerMessage(rs.t, m.workerMessage, rs.ready) {
 			r.mu.Lock()
-			delete(r.sessions, m.SID)
+			delete(r.sessions, m.RID)
 			r.mu.Unlock()
 		}
 	}
