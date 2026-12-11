@@ -248,24 +248,44 @@ test('native trace reports accepted requests, mismatched event metadata and matc
     assert(trace.every(e=>!('hex' in e)&&!('uds' in e)&&!('data' in e)));
 });
 
-test('pending method verdict without a callback times out and late replies cannot complete it', async t => {
+test('a silent ECU ends only its request; the session stays usable for the next one', async t => {
     const events = [];
     let calls = 0;
-    const session = createSession({ callMethod() {
+    let session;
+    session = createSession({ callMethod(name, p) {
         calls++;
-        return Promise.resolve({ TasuErrorEnum: 'REQUEST_PENDING' });
+        if (p.targetAddress === 0x40) setTimeout(() => response(session, 0x40, [0x62, 0xf1, 0x90, 2]), 5);
+        return Promise.resolve(p.targetAddress === 0x12 ? { TasuErrorEnum: 'REQUEST_PENDING' } : 'NO_ERROR');
     } }, event => events.push(event), { replyMs: 25 });
     t.after(() => session.stop());
     session.availability(true);
     session.enqueue(request([0x22, 0xf1, 0x90]));
-    await until(() => events.some(event => event.type === 'error'));
-    response(session, 0x12, [0x62, 0xf1, 0x90, 1]);
-    assert.equal(calls, 1);
+    session.enqueue(pack(1, Buffer.from([0xf4, 0x40, 0x22, 0xf1, 0x90])).toString('hex'));
+    await until(() => events.filter(event => event.type === 'frame').length === 3 || events.some(event => event.type === 'error'));
+    assert(!events.some(event => event.type === 'error'), 'session failed');
+    assert.equal(calls, 2);
     assert(events.some(event => event.stage === 'timeout_without_callback'));
+    assert(events.some(event => event.stage === 'ecu_timeout' && event.target === 0x12 && event.sid === 0x22));
+    const frames = events.filter(event => event.type === 'frame').map(event => Buffer.from(event.hex, 'hex'));
+    // ack 0x12 (no answer), ack 0x40, answer 0x40
+    assert.deepEqual(frames.map(f => f.readUInt16BE(4)), [2, 2, 1]);
+    assert.equal(frames[0][7], 0x12);
+    assert.equal(frames[2][6], 0x40);
+});
+
+test('the private VIN probe still fails on a silent ECU', async t => {
+    const events = [];
+    const session = createSession({ callMethod() { return Promise.resolve({ TasuErrorEnum: 'REQUEST_PENDING' }); } },
+        event => events.push(event), { replyMs: 25 });
+    t.after(() => session.stop());
+    session.availability(true);
+    session.enqueue(pack(1, Buffer.from([0xf4, 0xdf, 0x22, 0xf1, 0x90])).toString('hex'), true);
+    const deadline = Date.now() + 9000;
+    while (!events.some(event => event.type === 'error')) {
+        if (Date.now() > deadline) throw new Error('probe did not fail');
+        await new Promise(r => setTimeout(r, 20));
+    }
     assert.equal(events.find(event => event.type === 'error').code, 'ecu_timeout');
-    const frames = events.filter(event => event.type === 'frame');
-    assert.equal(frames.length, 1);
-    assert.equal(Buffer.from(frames[0].hex, 'hex').readUInt16BE(4), 2);
 });
 
 test('TASU transport rejection ends only that request, the session stays usable', async t => {

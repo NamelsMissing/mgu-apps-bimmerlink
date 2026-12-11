@@ -140,6 +140,16 @@ func TestClientLossDoesNotReconnectOrRetry(t *testing.T) {
 	}
 }
 
+func dialFrom(t *testing.T, local, remote string) net.Conn {
+	t.Helper()
+	d := net.Dialer{LocalAddr: &net.TCPAddr{IP: net.ParseIP(local)}}
+	c, e := d.Dial("tcp4", remote)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return c
+}
+
 func TestSingleClientOwnership(t *testing.T) {
 	s := newService(defaults())
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
@@ -160,17 +170,12 @@ func TestSingleClientOwnership(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go s.serveTCP(ctx, ln, network)
-	a, e := net.Dial("tcp4", ln.Addr().String())
-	if e != nil {
-		t.Fatal(e)
-	}
+	a := dialFrom(t, "127.0.0.1", ln.Addr().String())
 	defer a.Close()
 	p := <-opened
 	defer p.Close()
-	b, e := net.Dial("tcp4", ln.Addr().String())
-	if e != nil {
-		t.Fatal(e)
-	}
+	// Another device in the hotspot never takes the bridge away.
+	b := dialFrom(t, "127.0.0.3", ln.Addr().String())
 	defer b.Close()
 	b.SetReadDeadline(time.Now().Add(time.Second))
 	if _, e = b.Read(make([]byte, 1)); e == nil {
@@ -181,19 +186,35 @@ func TestSingleClientOwnership(t *testing.T) {
 	if opens.Load() != 1 {
 		t.Fatal("second vehicle session opened")
 	}
-	a.Close()
+	// The owning device reconnects while its old channel is still open:
+	// the stale channel ends and the new one gets the vehicle session.
+	c := dialFrom(t, "127.0.0.1", ln.Addr().String())
+	defer c.Close()
+	select {
+	case p2 := <-opened:
+		defer p2.Close()
+	case <-time.After(2 * time.Second):
+		t.Fatal("reconnect of the owning device not taken over")
+	}
+	a.SetReadDeadline(time.Now().Add(time.Second))
+	if _, e = a.Read(make([]byte, 1)); e == nil {
+		t.Fatal("stale channel still open")
+	} else if ne, ok := e.(net.Error); ok && ne.Timeout() {
+		t.Fatal("stale channel not closed")
+	}
+	if st := s.snapshot(); st.TCPReplaced != 1 || st.TCPRejected != 1 || !st.Client {
+		t.Fatal(st)
+	}
+	c.Close()
 	deadline := time.Now().Add(time.Second)
 	for s.snapshot().Client && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	c, e := net.Dial("tcp4", ln.Addr().String())
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer c.Close()
+	d := dialFrom(t, "127.0.0.3", ln.Addr().String())
+	defer d.Close()
 	select {
-	case p2 := <-opened:
-		p2.Close()
+	case p3 := <-opened:
+		p3.Close()
 	case <-time.After(time.Second):
 		t.Fatal("client ownership not released")
 	}

@@ -276,6 +276,66 @@ func (t *tasuSession) readFrame() ([]byte, error) {
 	}
 }
 
+// tasuClient is one diagnostic client's view of the shared TASU session.
+// Closing it ends only that client's pumps. The session itself, including
+// the app relay's TASU subscription, stays up for the next client, so a
+// reconnect is answered at once instead of after a new TASU registration.
+type tasuClient struct {
+	t    *tasuSession
+	done chan struct{}
+	once sync.Once
+}
+
+// attach flushes frames left over from an earlier client before handing the
+// stream to a new one. A late ECU answer can therefore not reach a client
+// that never asked for it.
+func (t *tasuSession) attach() *tasuClient {
+	for {
+		select {
+		case <-t.frames:
+			continue
+		default:
+		}
+		break
+	}
+	return &tasuClient{t: t, done: make(chan struct{})}
+}
+
+func (c *tasuClient) Close() error              { c.once.Do(func() { close(c.done) }); return nil }
+func (c *tasuClient) WriteFrame(b []byte) error { return c.t.WriteFrame(b) }
+func (c *tasuClient) ReadFrame() ([]byte, error) {
+	for {
+		select {
+		case <-c.done:
+			return nil, io.EOF
+		default:
+		}
+		select {
+		case b := <-c.t.frames:
+			if b == nil {
+				continue // private VIN probe marker, not ENET data
+			}
+			return b, nil
+		case <-c.done:
+			return nil, io.EOF
+		case <-c.t.done:
+			select {
+			case b := <-c.t.frames:
+				if b != nil {
+					return b, nil
+				}
+			default:
+			}
+			c.t.mu.Lock()
+			defer c.t.mu.Unlock()
+			if c.t.err == nil {
+				return nil, io.EOF
+			}
+			return nil, c.t.err
+		}
+	}
+}
+
 func (t *tasuSession) WriteVINRequest(target byte) error {
 	b := frame(1, []byte{0xf4, target, 0x22, 0xf1, 0x90})
 	if target != 0xdf {

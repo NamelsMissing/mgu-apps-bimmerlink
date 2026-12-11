@@ -1,7 +1,7 @@
 {
   "id": "mgu-obd-adapter",
   "kind": "tool",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "title": "OBD Bridge service",
   "description": "ENET diagnostic bridge with BM3 support and experimental BimmerLink connectivity.",
   "mguHmi": [
@@ -16,7 +16,7 @@
     {
       "path": "hu-obd-adapter",
       "mode": "0755",
-      "sha256": "3f741de5b18b501029b7a5a947cb77ed05a91fd493db7ec4fa690fc49469b332"
+      "sha256": "1cfca19f16003e870383f03a488429bda4a60e95b8c9aa287bc7c37d3b9b2d75"
     },
     {
       "path": "LICENSE-GO.txt",
@@ -42,6 +42,6 @@
   "recmgr": [
     "mgu-obd-adapter"
   ],
-  "sourceSha256": "6483a1b65b870ba69d3f8c29d1520848254d5a34f6389f14b25ca816719d3fda",
+  "sourceSha256": "718552cde1649d8d5f41c3426b17d35cd4d42e6364c059e479881d7fbb040d4c",
   "keepRunning": true
 }

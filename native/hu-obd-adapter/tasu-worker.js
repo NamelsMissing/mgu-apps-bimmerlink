@@ -39,6 +39,8 @@ function methodVerdict(value) {
 function createSession(proxy, emit, options) {
     options = options || {};
     const quietMs = options.quietMs || 1000, replyMs = options.replyMs || 10000;
+    // First answer of an accepted request; NRC 78 / provider pending extend to replyMs.
+    const firstReplyMs = Math.min(options.firstReplyMs || 6000, replyMs);
     let active = null, idle, hard, retry, cancelRetry, lockWait, turn, available = false, stopped = false, draining = false;
     const queue = [];
     let chain = Promise.resolve();
@@ -68,7 +70,16 @@ function createSession(proxy, emit, options) {
     function replyTimeout(req) {
         if (active !== req) return;
         emit({ type: 'tasu_trace', stage: req.sawCallback ? 'timeout_after_callback' : 'timeout_without_callback' });
-        fail('ecu_timeout');
+        // The private VIN probe treats silence as a route failure. A client
+        // request to an absent or sleeping ECU ends only that request, as
+        // behind a real ENET gateway: the client already holds the HSFZ
+        // acknowledgement and times out on its own. The session stays up, so
+        // one silent ECU no longer disconnects the whole diagnostic client.
+        if (req.reportComplete) return fail('ecu_timeout');
+        emit({ type: 'tasu_trace', stage: 'ecu_timeout', target: req.target, sid: req.uds[0] });
+        clearTimeout(idle); idle = null;
+        req.complete = true;
+        if (req.accepted) clear();
     }
     function reply(value) {
         if (stopped) return;
@@ -190,7 +201,7 @@ function createSession(proxy, emit, options) {
             req.buffer.forEach(response => emit({ type: 'frame', hex: response.toString('hex') }));
             const suppressed = [0x10, 0x3e].indexOf(req.uds[0]) >= 0 && (req.uds[1] & 0x80) !== 0;
             if (req.complete || suppressed) clear();
-            else if (!idle) idle = setTimeout(() => { if (active === req) { if (req.target === 0xdf && !req.reportComplete) clear(); else replyTimeout(req); } }, req.target === 0xdf ? (req.reportComplete ? 6000 : quietMs * 4) : replyMs);
+            else if (!idle) idle = setTimeout(() => { if (active === req) { if (req.target === 0xdf && !req.reportComplete) clear(); else replyTimeout(req); } }, req.target === 0xdf ? (req.reportComplete ? 6000 : quietMs * 4) : firstReplyMs);
         } catch (e) { fail(req.owned ? 'request_refused' : 'coordinator_unavailable'); }
         finally { draining = false; if (!active) setImmediate(drain); }
     }

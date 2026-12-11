@@ -69,6 +69,7 @@ type status struct {
 	ExpectedHotspot        string          `json:"expectedHotspot"`
 	TCPAccepted            uint64          `json:"tcpAccepted"`
 	TCPRejected            uint64          `json:"tcpRejected"`
+	TCPReplaced            uint64          `json:"tcpReplaced"`
 	DiscoveryWriteFailures uint64          `json:"discoveryWriteFailures"`
 	DiscoveryInvalid       uint64          `json:"discoveryInvalid"`
 	DiscoveryRequests      uint64          `json:"discoveryRequests"`
@@ -547,24 +548,75 @@ func (s *service) serveTCP(ctx context.Context, ln net.Listener, network *net.IP
 			return
 		}
 		s.mu.Lock()
-		if !peerInNetwork(c.RemoteAddr(), network) || !s.status.Enabled || s.client != nil {
+		if !peerInNetwork(c.RemoteAddr(), network) || !s.status.Enabled {
 			s.status.TCPRejected++
 			s.mu.Unlock()
 			c.Close()
 			continue
 		}
-		s.status.TCPAccepted++
-		s.client = c
-		s.status.Client = true
-		s.status.DME = dmeReadEvidence{}
-		s.status.LastDeniedService = ""
-		s.status.LastDeniedIdentifier = ""
-		s.status.LastError = ""
-		s.operations = nil
-		s.status.State = "connecting_vehicle"
+		if old := s.client; old != nil {
+			if !sameHost(old.RemoteAddr(), c.RemoteAddr()) {
+				s.status.TCPRejected++
+				s.mu.Unlock()
+				c.Close()
+				continue
+			}
+			// The same device opens a new diagnostic channel (MotorScope does
+			// this after an unanswered request; clients also reconnect after
+			// a lost Wi-Fi frame). Its previous connection is stale: end it
+			// and hand over instead of refusing the device that owns the bridge.
+			s.mu.Unlock()
+			go s.takeOver(ctx, old, c)
+			continue
+		}
+		s.acceptLocked(c)
 		s.mu.Unlock()
 		go s.handleClient(ctx, c)
 	}
+}
+
+func (s *service) acceptLocked(c net.Conn) {
+	s.status.TCPAccepted++
+	s.client = c
+	s.status.Client = true
+	s.status.DME = dmeReadEvidence{}
+	s.status.LastDeniedService = ""
+	s.status.LastDeniedIdentifier = ""
+	s.status.LastError = ""
+	s.operations = nil
+	s.status.State = "connecting_vehicle"
+}
+
+const takeOverWait = 3 * time.Second
+
+func (s *service) takeOver(ctx context.Context, old, c net.Conn) {
+	old.Close()
+	deadline := time.Now().Add(takeOverWait)
+	for {
+		s.mu.Lock()
+		if s.client == nil && s.status.Enabled && ctx.Err() == nil {
+			s.status.TCPReplaced++
+			s.acceptLocked(c)
+			s.mu.Unlock()
+			s.record("client_replaced")
+			go s.handleClient(ctx, c)
+			return
+		}
+		if s.client != old || !s.status.Enabled || ctx.Err() != nil || !time.Now().Before(deadline) {
+			s.status.TCPRejected++
+			s.mu.Unlock()
+			c.Close()
+			return
+		}
+		s.mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func sameHost(a, b net.Addr) bool {
+	ha, _, e1 := net.SplitHostPort(a.String())
+	hb, _, e2 := net.SplitHostPort(b.String())
+	return e1 == nil && e2 == nil && ha == hb
 }
 
 func (s *service) handleClient(parent context.Context, c net.Conn) {
@@ -612,6 +664,10 @@ func (s *service) handleClient(parent context.Context, c net.Conn) {
 	if e != nil {
 		s.fail("vehicle_transport_unavailable")
 		return
+	}
+	if t, ok := v.(*tasuSession); ok {
+		// Keep the shared TASU session for the next client; close only this view.
+		v = t.attach()
 	}
 	defer v.Close()
 	s.mu.Lock()

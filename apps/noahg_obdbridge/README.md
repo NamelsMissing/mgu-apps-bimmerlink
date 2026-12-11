@@ -1,7 +1,7 @@
 # OBD Bridge
 
 OBD Bridge exposes a bounded ENET diagnostic connection through the car's
-existing Wi-Fi hotspot. Version `1.2.3` includes the ID7 control app and the
+existing Wi-Fi hotspot. Version `1.2.4` includes the ID7 control app and the
 Store-managed `mgu-obd-adapter` companion service.
 
 The bridge supports the observed bootmod3 (BM3) diagnostic protocol.
@@ -37,7 +37,7 @@ numbers, and raw diagnostic payloads.
 
 ## Try BimmerLink over ENET Wi-Fi
 
-1. Install or update OBD Bridge `1.2.3` and its companion service in MGU Store.
+1. Install or update OBD Bridge `1.2.4` and its companion service in MGU Store.
    Park the vehicle and enable the car hotspot.
 2. The **OBD Bridge** app starts automatically with the iDrive (about
    1-2 minutes after start-up). It must stay running; you do not have to open it. When the
@@ -56,6 +56,28 @@ numbers, and raw diagnostic payloads.
 Available reads depend on the vehicle, adapter profile, and diagnostic route.
 The bridge uses HSFZ over IPv4. It blocks functions such as clearing faults,
 battery registration, and actuator control.
+
+## Use MotorScope over the car hotspot
+
+MotorScope (iOS app or Windows on a laptop) connects like an ENET Wi-Fi
+adapter: join the car hotspot, open **Fahrzeug suchen**, and MotorScope finds
+the bridge at the MGU's hotspot address (for example `172.16.222.97`). Reads
+work: identification, fault memory, live values and the ECU list. Coding,
+clearing faults and other writes stay blocked by the bridge; MotorScope shows
+them as blocked by the OBD Bridge.
+
+### Changes in 1.2.4 (service 1.2.3)
+
+- MotorScope opens a fresh diagnostic channel after every unanswered request.
+  The service closed the shared TASU session on each disconnect and refused a
+  reconnect that arrived before the old channel was cleaned up. A reconnect
+  from the same device now takes over the stale channel (`tcpReplaced`), and
+  the TASU session stays up between clients; leftover replies are discarded
+  so they cannot reach the next client.
+- An ECU that does not answer within 6 s (10 s after `NRC 78`) no longer ends
+  the whole TASU session with `ecu_timeout`. Like a real ENET gateway, only
+  that request goes unanswered. The private VIN route check still fails on it.
+- Another device in the hotspot still cannot take over an active client.
 
 ### Changes in 1.2.3
 
@@ -107,7 +129,7 @@ Requirements:
 
 - Node.js 22 or later
 - Python 3.12 or later
-- Go 1.23 or later (the committed `1.2.2` service binary was built with
+- Go 1.23 or later (the committed `1.2.3` service binary was built with
   Go 1.24.7; another Go release produces a different binary hash)
 
 From the repository root:

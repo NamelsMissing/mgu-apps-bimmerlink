@@ -5,7 +5,7 @@ const mgu = require('./kit/mgu');
 const { request } = require('./client');
 const tasuRelay = require('./tasu-relay');
 // Must equal app.json requires['mgu-obd-adapter'] (checked by tests).
-const SERVICE_VERSION = '1.2.2';
+const SERVICE_VERSION = '1.2.3';
 
 function readEvidence(value) { return value === 'positive_reply' ? 'live' : value === 'requested' ? 'requested' : 'unverified'; }
 const names = {

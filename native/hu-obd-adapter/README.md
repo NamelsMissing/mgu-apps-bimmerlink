@@ -1,7 +1,7 @@
 # OBD Bridge service
 
 The `mgu-obd-adapter` service is the native companion for OBD Bridge
-`1.2.2`. It provides ENET discovery on UDP 6811 and diagnostic transport on
+`1.2.4`. It provides ENET discovery on UDP 6811 and diagnostic transport on
 TCP 6801 over the car hotspot. The committed Linux amd64 binary is built from
 this directory with the Go standard library.
 
@@ -126,6 +126,16 @@ For BimmerLink, record the exact adapter profile and whether it produces
 discovery, TCP, and an actual diagnostic request. Wireless CarPlay and
 cellular status do not establish an app's local network route. The xA Ultra
 profile remains unverified with this generic endpoint.
+
+### 1.2.3 reconnects and silent ECUs
+
+A diagnostic client that reconnects from the same IPv4 address while its
+previous connection is still open replaces that connection after it has been
+closed (at most 3 s); other hotspot peers are still rejected. The TASU session
+is shared between successive clients; each client gets its own view, and
+frames left from an earlier client are flushed on attach. A request that gets
+no ECU answer within 6 s (10 s after a pending reply) ends without a reply
+instead of stopping the session.
 
 ### 1.2.2 per-request transport rejection
 
